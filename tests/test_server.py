@@ -1305,16 +1305,11 @@ async def test_bugs_search_quick_bugzilla_error_raises_tool_error():
 
 
 @pytest.mark.asyncio
-async def test_search_syntax_resource_defaults_to_quicksearch():
+async def test_search_syntax_resource_returns_guide_and_both_references():
     doc = await server.search_syntax_resource(bz=AsyncMock())
 
-    assert doc == server.QUICKSEARCH_SYNTAX_DOC
-
-
-@pytest.mark.asyncio
-async def test_search_syntax_resource_advanced():
-    doc = await server.search_syntax_resource(syntax="advanced", bz=AsyncMock())
-
-    assert doc == server.ADVANCED_SEARCH_SYNTAX_DOC
-    assert doc.startswith("# Bugzilla Advanced Search Syntax Reference")
-    assert "j_top=OR" in doc
+    assert doc.startswith("# Choosing a Search Syntax")
+    guide = doc.index('syntax="advanced"')
+    quick = doc.index(server.QUICKSEARCH_SYNTAX_DOC)
+    advanced = doc.index(server.ADVANCED_SEARCH_SYNTAX_DOC)
+    assert guide < quick < advanced

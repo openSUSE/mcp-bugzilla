@@ -209,7 +209,7 @@ The server provides the following tools for interacting with Bugzilla:
 - **`quicksearch_syntax_resource()`**: Returns documentation on Bugzilla's quicksearch syntax.
   - **Returns**: A string containing Markdown documentation.
 
-- **`search_syntax_resource(syntax: Literal["quick", "advanced"] = "quick")`**: Returns documentation on the query syntax used by `bugs_search`: the quicksearch syntax (`"quick"`, the same text as `quicksearch_syntax_resource`) or the advanced search parameters, boolean charts, operators and date formats (`"advanced"`).
+- **`search_syntax_resource()`**: Returns documentation on both query syntaxes used by `bugs_search`: a short guide to choosing between them, the quicksearch reference (the same text as `quicksearch_syntax_resource`), and the advanced search reference (field parameters, boolean charts, operators, date formats).
   - **Returns**: A string containing Markdown documentation.
 
 - **`summarize_bug_prompt(bug_id: int)`**: Returns a detailed summary prompt for all comments of a given bug ID.
