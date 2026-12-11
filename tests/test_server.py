@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import os
+from argparse import Namespace
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -930,6 +931,63 @@ async def test_bugzilla_version_tool_fails():
 
     with pytest.raises(ToolError, match="Failed to fetch bugzilla version"):
         await server.bugzilla_version(bz=bz)
+
+
+@pytest.mark.asyncio
+async def test_mcp_server_info_redacts_secrets(monkeypatch):
+    monkeypatch.setattr(
+        server,
+        "cli_args",
+        Namespace(
+            bugzilla_server="https://bugzilla.example.com",
+            host="127.0.0.1",
+            port=8000,
+            transport="http",
+            read_only=True,
+            tool_search=False,
+            bugzilla_auth_mode="query",
+            mcp_auth_header="X-Bugzilla-Key",
+            download_dir=None,
+            bugzilla_api_key="secret-key",
+            api_key="deprecated-secret",
+            exclude=["summary=EMBARGOED"],
+            some_future_option="unknown",
+        ),
+    )
+    bz = AsyncMock()
+    bz.server_version = AsyncMock(return_value="5.0.4")
+
+    result = await server.mcp_server_info_resource(bz=bz)
+
+    assert result["bugzilla_server"] == "https://bugzilla.example.com"
+    assert result["host"] == "127.0.0.1"
+    assert result["port"] == 8000
+    assert result["transport"] == "http"
+    assert result["read_only"] is True
+    assert result["mcp_auth_header"] == "X-Bugzilla-Key"
+    assert result["bugzilla_server_version"] == "5.0.4"
+    assert "mcp_version" in result
+    for key in ("bugzilla_api_key", "api_key", "exclude", "some_future_option"):
+        assert key not in result
+    for secret in ("secret-key", "deprecated-secret"):
+        assert secret not in repr(result)
+
+
+@pytest.mark.asyncio
+async def test_mcp_server_info_version_failure(monkeypatch):
+    monkeypatch.setattr(
+        server,
+        "cli_args",
+        Namespace(bugzilla_server="https://bz", bugzilla_api_key="secret-key"),
+    )
+    bz = AsyncMock()
+    bz.server_version = AsyncMock(side_effect=RuntimeError("down"))
+
+    result = await server.mcp_server_info_resource(bz=bz)
+
+    assert result["bugzilla_server"] == "https://bz"
+    assert "bugzilla_server_version" not in result
+    assert "bugzilla_api_key" not in result
 
 
 @pytest.mark.asyncio

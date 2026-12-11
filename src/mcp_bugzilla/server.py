@@ -42,6 +42,21 @@ mcp = FastMCP("Bugzilla")
 # Global dict to hold command-line arguments, populated by main() in __init__.py
 cli_args: Namespace = Namespace()
 
+# CLI arguments that are safe to expose via mcp_server_info_resource.
+# This is an allowlist on purpose: anything not listed here (API keys,
+# exclusion rules, newly added options) is never returned to the client.
+SAFE_SERVER_INFO_FIELDS: tuple[str, ...] = (
+    "bugzilla_server",
+    "host",
+    "port",
+    "transport",
+    "read_only",
+    "tool_search",
+    "bugzilla_auth_mode",
+    "mcp_auth_header",
+    "download_dir",
+)
+
 # Global variable to hold the base_url, set by the start() function
 base_url: str = ""
 
@@ -600,11 +615,14 @@ def bug_url(bug_id: int) -> str:
 
 @mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": True}, tags={"read"})
 async def mcp_server_info_resource(bz: Bugzilla = _get_bz) -> dict[str, Any]:
-    """Returns the configuration arguments and version of the current MCP server instance."""
+    """Returns the non-sensitive configuration and version of the current MCP server instance."""
 
     mcp_log.info("[LLM-REQ] mcp_server_info_resource()")
 
-    info = vars(cli_args).copy()
+    args = vars(cli_args)
+    info: dict[str, Any] = {
+        key: args[key] for key in SAFE_SERVER_INFO_FIELDS if key in args
+    }
 
     info["mcp_version"] = importlib.metadata.version("mcp-bugzilla")
 

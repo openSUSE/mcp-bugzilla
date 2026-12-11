@@ -234,7 +234,7 @@ The server provides the following tools for interacting with Bugzilla:
     - `names`: Optional list of parameter names to filter results
   - **Returns**: A dictionary containing Bugzilla configuration parameters.
 
-- **`mcp_server_info_resource()`**: Returns the configuration arguments being used by the current server instance (version, host, port, etc.).
+- **`mcp_server_info_resource()`**: Returns the non-sensitive configuration of the current server instance (server URL, host, port, transport, read-only mode, versions, etc.). Secrets such as API keys are never included.
   - **Returns**: A dictionary containing server configuration.
 
 - **`get_current_headers_resource()`**: Returns the HTTP headers from the current request.
