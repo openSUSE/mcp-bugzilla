@@ -19,6 +19,7 @@ from fastmcp import FastMCP
 from fastmcp.dependencies import CurrentHeaders, Depends
 from fastmcp.exceptions import PromptError, ToolError
 
+from .advanced_search_syntax import ADVANCED_SEARCH_SYNTAX_DOC
 from .lib_bugzilla import Bugzilla
 from .mcp_utils import (
     drop_search_keys,
@@ -447,7 +448,7 @@ async def bugs_search(
     """Search bugs. `syntax` picks how `query` is read: "quick" (default) or "advanced".
 
     syntax="quick": `query` is a string in Bugzilla's Quicksearch syntax, e.g.
-    `product:openSUSE status:NEW crash` (see `quicksearch_syntax_resource`).
+    `product:openSUSE status:NEW crash` (see `search_syntax_resource`).
     Without `order`, results are sorted by "relevance"; for pure field searches
     Bugzilla then sorts by bug ID ascending (oldest first), so pass
     `order="bug_id DESC"` when looking for recent bugs.
@@ -455,7 +456,8 @@ async def bugs_search(
     syntax="advanced": `query` holds Bugzilla's advanced search parameters, as used
     by buglist.cgi. Use it when Quicksearch can't express the query: boolean charts,
     operators such as `isempty` or `changedafter`, exact matches on custom fields
-    (`cf_*`), or a search the user copied from the Bugzilla web UI. `query` is either:
+    (`cf_*`), or a search the user copied from the Bugzilla web UI
+    (see `search_syntax_resource` with syntax="advanced"). `query` is either:
     - a query string from a buglist.cgi URL: the full URL or just the part after `?`,
       e.g. `product=openSUSE&bug_status=NEW&bug_status=CONFIRMED`
     - a dict of strings, integers or lists of them; a list repeats the key,
@@ -533,6 +535,18 @@ async def quicksearch_syntax_resource(bz: Bugzilla = _get_bz) -> str:
         f"[LLM-RES] Returned {len(QUICKSEARCH_SYNTAX_DOC)} chars of documentation"
     )
     return QUICKSEARCH_SYNTAX_DOC
+
+
+@mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": True}, tags={"read"})
+async def search_syntax_resource(
+    syntax: Literal["quick", "advanced"] = "quick", bz: Bugzilla = _get_bz
+) -> str:
+    """Access the documentation of the query syntax used by `bugs_search`. Use this to learn how to construct search queries. `syntax` matches the `bugs_search` argument: "quick" (default) for the Quicksearch syntax, "advanced" for buglist.cgi parameters and boolean charts. Response is in Markdown."""
+
+    mcp_log.info(f"[LLM-REQ] search_syntax_resource(syntax='{syntax}')")
+    doc = ADVANCED_SEARCH_SYNTAX_DOC if syntax == "advanced" else QUICKSEARCH_SYNTAX_DOC
+    mcp_log.info(f"[LLM-RES] Returned {len(doc)} chars of documentation")
+    return doc
 
 
 @mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": True}, tags={"read"})
