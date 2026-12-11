@@ -431,24 +431,31 @@ SEARCH_DEFAULT_FIELDS = (
     "id,product,component,assigned_to,status,resolution,summary,last_change_time"
 )
 SEARCH_DEFAULT_LIMIT = 50
+QUICKSEARCH_DEFAULT_ORDER = "relevance"
 
 
 @mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": True}, tags={"read"})
 async def bugs_search(
     query: str | dict[str, str | int | list[str | int]],
+    syntax: Literal["quick", "advanced"] = "quick",
     include_fields: str | None = None,
     limit: int | None = None,
     offset: int | None = None,
     order: str | None = None,
     bz: Bugzilla = _get_bz,
 ) -> dict[str, Any]:
-    """Search bugs with Bugzilla's advanced search parameters, as used by buglist.cgi.
+    """Search bugs. `syntax` picks how `query` is read: "quick" (default) or "advanced".
 
-    Use this when `bugs_quicksearch` can't express the query: boolean charts,
+    syntax="quick": `query` is a string in Bugzilla's Quicksearch syntax, e.g.
+    `product:openSUSE status:NEW crash` (see `quicksearch_syntax_resource`).
+    Without `order`, results are sorted by "relevance"; for pure field searches
+    Bugzilla then sorts by bug ID ascending (oldest first), so pass
+    `order="bug_id DESC"` when looking for recent bugs.
+
+    syntax="advanced": `query` holds Bugzilla's advanced search parameters, as used
+    by buglist.cgi. Use it when Quicksearch can't express the query: boolean charts,
     operators such as `isempty` or `changedafter`, exact matches on custom fields
-    (`cf_*`), or a search the user copied from the Bugzilla web UI.
-
-    `query` is either:
+    (`cf_*`), or a search the user copied from the Bugzilla web UI. `query` is either:
     - a query string from a buglist.cgi URL: the full URL or just the part after `?`,
       e.g. `product=openSUSE&bug_status=NEW&bug_status=CONFIRMED`
     - a dict of strings, integers or lists of them; a list repeats the key,
@@ -464,18 +471,38 @@ async def bugs_search(
       `f1=short_desc&o1=substring&v1=crash&f2=short_desc&o2=substring&v2=panic&j_top=OR`
     - created in the last 7 days: `f1=creation_ts&o1=greaterthan&v1=-7d`
 
-    `include_fields`, `limit`, `offset` and `order` override the same keys in `query`.
-    Results are capped to `limit` bugs (default: 50); use `offset` for pagination.
-    Without `include_fields`, only a subset of fields is returned; the user can query
-    full details of each bug using the `bug_info` tool. `order` takes column names,
-    e.g. "bug_id DESC" (newest first) or "changeddate DESC" (recently changed first);
-    without it, Bugzilla's default order applies.
+    In advanced syntax, `include_fields`, `limit`, `offset` and `order` override the
+    same keys in `query`, and without `order` Bugzilla's default order applies.
     Credentials (`api_key`, `Bugzilla_login`...) and web-UI-only keys (`columnlist`,
     `ctype`...) in `query` are ignored.
+
+    For both syntaxes: results are capped to `limit` bugs (default: 50); use `offset`
+    for pagination. Without `include_fields`, only a subset of fields is returned;
+    the user can query full details of each bug using the `bug_info` tool. `order`
+    takes column names, e.g. "bug_id DESC" (newest first) or "changeddate DESC"
+    (recently changed first).
     Returns the top-level bug data envelope containing the matched bugs.
     """
 
     try:
+        if syntax == "quick":
+            if not isinstance(query, str):
+                raise TypeError(
+                    'Quicksearch takes a string query; use syntax="advanced" for a dict'
+                )
+            mcp_log.info(
+                f"[LLM-REQ] bugs_search(query='{query}', syntax='quick', include_fields='{include_fields}', limit={limit}, offset={offset}, order='{order}')"
+            )
+            envelope = await bz.quicksearch(
+                query,
+                include_fields or SEARCH_DEFAULT_FIELDS,
+                SEARCH_DEFAULT_LIMIT if limit is None else limit,
+                offset or 0,
+                order or QUICKSEARCH_DEFAULT_ORDER,
+            )
+            mcp_log.info("[LLM-RES] Returning quicksearch envelope")
+            return envelope
+
         params = parse_search_query(query)
         params = override_search_param(
             params, "include_fields", include_fields, SEARCH_DEFAULT_FIELDS

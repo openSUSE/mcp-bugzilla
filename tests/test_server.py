@@ -1058,7 +1058,9 @@ async def test_bugs_search_query_string_applies_defaults():
     bz = _search_bz()
 
     res = await server.bugs_search(
-        "product=openSUSE&bug_status=NEW&bug_status=CONFIRMED", bz=bz
+        "product=openSUSE&bug_status=NEW&bug_status=CONFIRMED",
+        syntax="advanced",
+        bz=bz,
     )
 
     assert res == {"bugs": [{"id": 1}]}
@@ -1077,6 +1079,7 @@ async def test_bugs_search_full_url_with_boolean_charts():
     await server.bugs_search(
         "https://bugzilla.example.com/buglist.cgi?f1=cf_foo&o1=equals&v1=bar"
         "&j_top=OR&f2=short_desc&o2=substring&v2=crash",
+        syntax="advanced",
         bz=bz,
     )
 
@@ -1098,6 +1101,7 @@ async def test_bugs_search_dict_with_lists():
 
     await server.bugs_search(
         {"product": "openSUSE", "bug_status": ["NEW", "CONFIRMED"], "cf_foo": 3},
+        syntax="advanced",
         bz=bz,
     )
 
@@ -1116,6 +1120,7 @@ async def test_bugs_search_query_values_beat_defaults():
 
     await server.bugs_search(
         "product=Foo&include_fields=id,cf_foo&limit=10&offset=20&order=bug_id+DESC",
+        syntax="advanced",
         bz=bz,
     )
 
@@ -1134,6 +1139,7 @@ async def test_bugs_search_arguments_beat_query_values():
 
     await server.bugs_search(
         "product=Foo&include_fields=id&limit=10&offset=20&order=bug_id",
+        syntax="advanced",
         include_fields="id,summary",
         limit=5,
         offset=0,
@@ -1157,7 +1163,9 @@ async def test_bugs_search_drops_credentials_before_logging(caplog, monkeypatch)
 
     with caplog.at_level("INFO", logger=server.mcp_log.name):
         await server.bugs_search(
-            "buglist.cgi?product=Foo&api_key=PASTED&columnlist=bug_status", bz=bz
+            "buglist.cgi?product=Foo&api_key=PASTED&columnlist=bug_status",
+            syntax="advanced",
+            bz=bz,
         )
 
     assert _sent_params(bz) == [("product", "Foo"), *_DEFAULTS]
@@ -1171,7 +1179,7 @@ async def test_bugs_search_rejects_unsupported_dict_values():
     with pytest.raises(
         ToolError, match="Search failed: Unsupported value for 'product'"
     ):
-        await server.bugs_search({"product": {"name": "Foo"}}, bz=bz)
+        await server.bugs_search({"product": {"name": "Foo"}}, syntax="advanced", bz=bz)
     bz.search.assert_not_awaited()
 
 
@@ -1181,4 +1189,58 @@ async def test_bugs_search_bugzilla_error_raises_tool_error():
     bz.search = AsyncMock(side_effect=RuntimeError("Can't use cf_nope as a field name"))
 
     with pytest.raises(ToolError, match="Search failed: Can't use cf_nope"):
-        await server.bugs_search("f1=cf_nope&o1=equals&v1=x", bz=bz)
+        await server.bugs_search("f1=cf_nope&o1=equals&v1=x", syntax="advanced", bz=bz)
+
+
+@pytest.mark.asyncio
+async def test_bugs_search_quick_is_default_and_applies_defaults():
+    bz = _search_bz()
+    bz.quicksearch = AsyncMock(return_value={"bugs": [{"id": 2}]})
+
+    res = await server.bugs_search("product:openSUSE crash", bz=bz)
+
+    assert res == {"bugs": [{"id": 2}]}
+    bz.quicksearch.assert_awaited_once_with(
+        "product:openSUSE crash", server.SEARCH_DEFAULT_FIELDS, 50, 0, "relevance"
+    )
+    bz.search.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_bugs_search_quick_passes_arguments():
+    bz = _search_bz()
+    bz.quicksearch = AsyncMock(return_value={"bugs": []})
+
+    await server.bugs_search(
+        "status:NEW",
+        syntax="quick",
+        include_fields="id,summary",
+        limit=5,
+        offset=10,
+        order="bug_id DESC",
+        bz=bz,
+    )
+
+    bz.quicksearch.assert_awaited_once_with(
+        "status:NEW", "id,summary", 5, 10, "bug_id DESC"
+    )
+
+
+@pytest.mark.asyncio
+async def test_bugs_search_quick_rejects_dict_query():
+    bz = _search_bz()
+    bz.quicksearch = AsyncMock()
+
+    with pytest.raises(ToolError, match='use syntax="advanced"'):
+        await server.bugs_search({"product": "Foo"}, bz=bz)
+    bz.quicksearch.assert_not_awaited()
+    bz.search.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_bugs_search_quick_bugzilla_error_raises_tool_error():
+    bz = _search_bz()
+    bz.quicksearch = AsyncMock(side_effect=RuntimeError("boom"))
+
+    with pytest.raises(ToolError, match="Search failed: boom"):
+        await server.bugs_search("crash", bz=bz)
