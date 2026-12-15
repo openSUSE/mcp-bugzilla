@@ -501,15 +501,17 @@ async def bugs_search(
     Returns the top-level bug data envelope containing the matched bugs.
     """
 
+    mcp_log.info(
+        f"[LLM-REQ] bugs_search(syntax='{syntax}', include_fields='{include_fields}', limit={limit}, offset={offset}, order='{order}')"
+    )
+
     try:
         if syntax == "quick":
             if not isinstance(query, str):
                 raise TypeError(
                     'Quicksearch takes a string query; use syntax="advanced" for a dict'
                 )
-            mcp_log.info(
-                f"[LLM-REQ] bugs_search(query='{query}', syntax='quick', include_fields='{include_fields}', limit={limit}, offset={offset}, order='{order}')"
-            )
+            mcp_log.info(f"[LLM-REQ] bugs_search(query='{query}')")
             envelope = await bz.quicksearch(
                 query,
                 include_fields or SEARCH_DEFAULT_FIELDS,
