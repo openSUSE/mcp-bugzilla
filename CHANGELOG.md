@@ -6,11 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v0.23.0] - 2026-12-16
+
 ### Added
+- `bugs_search` tool: searches bugs using either Bugzilla's Quicksearch syntax (the default, `syntax="quick"`) or its advanced search parameters as used by `buglist.cgi` (`syntax="advanced"`). `query` accepts a query string, a pasted `buglist.cgi` URL, or a dict of parameters (lists repeat keys), with `include_fields`, `limit`, `offset` and `order` controls. Credentials and web-UI-only keys in `query` are ignored, so a pasted URL can't override the server's API key. Backed by a new `Bugzilla.search` client method (`GET /rest/bug`).
+- `search_syntax_resource`: returns Markdown documentation for both `bugs_search` query syntaxes — a guide for choosing between them, the quicksearch reference, and the advanced search reference (field parameters, boolean charts, operators, date formats).
 - `--exclude FIELD=VALUE` / `BUGZILLA_EXCLUDE` hides bugs from all tools, e.g. `--exclude summary=EMBARGOED`. FIELD is any searchable bug field of the REST API; repeat the option to narrow the match (a bug is hidden only if it matches all rules). Matching is evaluated by Bugzilla itself, so excluded bug content never reaches the MCP client.
 
 ### Removed
 - `bugs_quicksearch` tool, superseded by `bugs_search`, which uses the same Quicksearch syntax by default (`syntax="quick"`). Use `bugs_search` with a quicksearch query string instead.
+
+### Fixed
+- `update_bug_flag` now sets the `new` flag parameter when updating a flag by name (fixes #164), so Bugzilla accepts flag requests identified by name instead of by ID.
+- `mcp_server_info_resource` now returns only an allowlisted set of fields, preventing configuration variables like `bugzilla_api_key` from being exposed to MCP clients.
+- `bugs_search` request logging: the raw query is logged only for the quicksearch path; the advanced path logs sanitized parameters, so credentials (e.g. `api_key`) from a pasted `buglist.cgi` URL never reach the logs.
+
+### Chore
+- Bump `fastmcp` from 4.1.4 to 4.2.9.
+- Bump `pytest-asyncio` from 1.4.1 to 1.5.0.
+- Bump `dnspython` from 2.9.0 to 2.9.2.
+- Bump `opentelemetry-api` from 1.45.1 to 1.45.2.
 
 ## [v0.22.0] - 2026-11-05
 
