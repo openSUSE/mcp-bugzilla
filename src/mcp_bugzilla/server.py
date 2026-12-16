@@ -396,53 +396,6 @@ async def add_comment(
         raise ToolError(f"Failed to create a comment\n{e}")
 
 
-@mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": True}, tags={"read"})
-async def bugs_quicksearch(
-    query: str,
-    include_fields: str
-    | None = "id,product,component,assigned_to,status,resolution,summary,last_change_time",
-    limit: int | None = 50,
-    offset: int | None = 0,
-    order: str | None = "relevance",
-    bz: Bugzilla = _get_bz,
-) -> dict[str, Any]:
-    """Search bugs using Bugzilla's Quicksearch syntax.
-
-    Results are capped to `limit` bugs (default: 50). Use `offset` for pagination.
-    To reduce token limit and response time, this only returns a subset of fields for each bug.
-    The user can query full details of each bug using the `bug_info` tool.
-    Returns the top-level bug data envelope containing the matched bugs.
-
-    Sorting (`order`):
-    - "relevance" (default): Relevance ranking for text searches. Note: for pure field searches
-      (e.g., `product:openSUSE`), Bugzilla ignores "relevance" and sorts by bug ID ascending (oldest first).
-    - "bug_id DESC": Sort by newest bugs first. Recommended when searching for recent bugs!
-    - "changeddate DESC": Sort by most recently modified bugs first.
-    - "opendate DESC": Sort by most recently created bugs first.
-    """
-
-    mcp_log.info(
-        f"[LLM-REQ] bugs_quicksearch(query='{query}', include_fields='{include_fields}', limit={limit}, offset={offset}, order='{order}')"
-    )
-
-    try:
-        # We moved quicksearch logic to mcp_utils
-        envelope = await bz.quicksearch(
-            query,
-            include_fields
-            or "id,product,component,assigned_to,status,resolution,summary,last_change_time",
-            limit or 50,
-            offset or 0,
-            order or "relevance",
-        )
-
-        mcp_log.info("[LLM-RES] Returning quicksearch envelope")
-        return envelope
-
-    except Exception as e:  # noqa: BLE001
-        raise ToolError(f"Search failed: {e}")
-
-
 SEARCH_DEFAULT_FIELDS = (
     "id,product,component,assigned_to,status,resolution,summary,last_change_time"
 )
@@ -501,15 +454,17 @@ async def bugs_search(
     Returns the top-level bug data envelope containing the matched bugs.
     """
 
+    mcp_log.info(
+        f"[LLM-REQ] bugs_search(syntax='{syntax}', include_fields='{include_fields}', limit={limit}, offset={offset}, order='{order}')"
+    )
+
     try:
         if syntax == "quick":
             if not isinstance(query, str):
                 raise TypeError(
                     'Quicksearch takes a string query; use syntax="advanced" for a dict'
                 )
-            mcp_log.info(
-                f"[LLM-REQ] bugs_search(query='{query}', syntax='quick', include_fields='{include_fields}', limit={limit}, offset={offset}, order='{order}')"
-            )
+            mcp_log.info(f"[LLM-REQ] bugs_search(query='{query}')")
             envelope = await bz.quicksearch(
                 query,
                 include_fields or SEARCH_DEFAULT_FIELDS,

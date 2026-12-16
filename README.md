@@ -180,16 +180,6 @@ The server provides the following tools for interacting with Bugzilla:
 
 #### Bug Search
 
-- **`bugs_quicksearch(query: str, include_fields: str = "...", limit: int = 50, offset: int = 0, order: str = "relevance")`**: Executes a search for bugs using Bugzilla's powerful [quicksearch syntax](https://bugzilla.readthedocs.io/en/latest/using/finding.html#quicksearch).
-  - **Parameters**:
-    - `query`: A quicksearch query string (e.g., `"product:Firefox"`)
-    - `include_fields`: Comma-separated list of fields to return (default: `"id,product,component,assigned_to,status,resolution,summary,last_change_time"`)
-    - `limit`: Maximum number of results to return (default: `50`)
-    - `offset`: Number of results to skip for pagination (default: `0`)
-    - `order`: Sort order (default: `"relevance"`). For field searches, use `"bug_id DESC"` to sort newest bugs first, or `"changeddate DESC"` to sort by recently modified.
-  - **Returns**: A list of dictionaries, each containing essential bug fields
-  - **Example**: `bugs_quicksearch("product:Firefox status:NEW", limit=10, order="bug_id DESC")`
-
 - **`bugs_search(query: str | dict, syntax: Literal["quick", "advanced"] = "quick", include_fields: Optional[str] = None, limit: Optional[int] = None, offset: Optional[int] = None, order: Optional[str] = None)`**: Searches bugs with either Bugzilla's [quicksearch syntax](https://bugzilla.readthedocs.io/en/latest/using/finding.html#quicksearch) (`syntax="quick"`, the default) or its [advanced search](https://bugzilla.readthedocs.io/en/latest/using/finding.html#advanced-search) parameters, as used by `buglist.cgi` (`syntax="advanced"`). Use advanced syntax for what Quicksearch can't express: boolean charts (`f1`/`o1`/`v1`, `j_top`, `OP`/`CP` brackets), operators such as `isempty`, or exact matches on custom fields (`cf_*`).
   - **Parameters**:
     - `query`: With `syntax="quick"`, a quicksearch query string (e.g. `"product:Firefox status:NEW"`). With `syntax="advanced"`, either a query string copied from a `buglist.cgi` URL (the full URL or just the part after `?`), or a dict whose values are strings, integers or lists of them. Repeated keys are kept: in a dict, a list repeats the key (e.g. `{"bug_status": ["NEW", "CONFIRMED"]}`)
@@ -198,7 +188,6 @@ The server provides the following tools for interacting with Bugzilla:
     - `limit`: Maximum number of results to return (default: `50`)
     - `offset`: Number of results to skip for pagination (default: `0` for quick, none for advanced)
     - `order`: Sort order, e.g. `"bug_id DESC"` or `"changeddate DESC"` (default: `"relevance"` for quick; none for advanced, so Bugzilla's own order applies)
-  - Quick syntax behaves like `bugs_quicksearch`.
   - In advanced syntax, these four arguments override the same keys in `query`; when neither sets them, the defaults above apply. Credentials (`api_key`, `Bugzilla_login`, ...) and web-UI-only keys (`columnlist`, `ctype`, `list_id`, ...) in `query` are ignored, so a pasted URL can't override the server's API key.
   - **Note on Bugzilla API parity**: all other parameters are forwarded unchanged to the standard `Bug.search` endpoint (`GET /rest/bug`), so Bugzilla decides what is valid and its errors are surfaced as-is. Boolean charts over REST need Bugzilla 5.0 or newer.
   - **Returns**: A dictionary with the matched bugs under `bugs`
@@ -562,9 +551,9 @@ print(result)
 ### Example 2: Search for Bugs
 
 ```python
-# Search for new bugs in Firefox product
+# Search for new bugs in Firefox product (quicksearch syntax is the default)
 result = client.call_tool(
-    "bugs_quicksearch", {"query": "product:Firefox status:NEW", "limit": 10}
+    "bugs_search", {"query": "product:Firefox status:NEW", "limit": 10}
 )
 # Returns list of bugs with essential fields
 
@@ -638,24 +627,24 @@ all_comments = client.call_tool(
 
 ```python
 # Search by product and status
-bugs_quicksearch("product:Firefox status:NEW")
+bugs_search("product:Firefox status:NEW")
 
 # Search by assignee
-bugs_quicksearch("assigned_to:user@example.com")
+bugs_search("assigned_to:user@example.com")
 
 # Search by component
-bugs_quicksearch("component:Core status:RESOLVED")
+bugs_search("component:Core status:RESOLVED")
 
 # Search with multiple criteria
-bugs_quicksearch("product:Firefox component:JavaScript status:NEW priority:P1")
+bugs_search("product:Firefox component:JavaScript status:NEW priority:P1")
 
 # Use pagination
-page1 = bugs_quicksearch("status:NEW", limit=50, offset=0)
-page2 = bugs_quicksearch("status:NEW", limit=50, offset=50)
+page1 = bugs_search("status:NEW", limit=50, offset=0)
+page2 = bugs_search("status:NEW", limit=50, offset=50)
 
 # Sort by newest bugs first or recently updated
-recent_bugs = bugs_quicksearch("product:Firefox status:NEW", order="bug_id DESC")
-recently_updated = bugs_quicksearch("product:Firefox", order="changeddate DESC")
+recent_bugs = bugs_search("product:Firefox status:NEW", order="bug_id DESC")
+recently_updated = bugs_search("product:Firefox", order="changeddate DESC")
 ```
 
 ### Example 6: Using with Red Hat Bugzilla
