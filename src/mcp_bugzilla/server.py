@@ -20,7 +20,7 @@ from fastmcp.dependencies import CurrentHeaders, Depends
 from fastmcp.exceptions import PromptError, ToolError
 
 from .advanced_search_syntax import ADVANCED_SEARCH_SYNTAX_DOC
-from .lib_bugzilla import Bugzilla
+from .lib_bugzilla import Bugzilla, BugzillaAPIError
 from .mcp_utils import (
     drop_search_keys,
     filter_by_flag,
@@ -323,7 +323,7 @@ async def bug_history(
 
 @mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": True}, tags={"read"})
 async def bug_comments(
-    bug_id: int,
+    bug_id: int | list[int],
     include_private_comments: bool = False,
     new_since: datetime | None = None,
     include_fields: str
@@ -332,11 +332,16 @@ async def bug_comments(
     limit: int | None = None,
     bz: Bugzilla = _get_bz,
 ) -> list[dict[str, Any]]:
-    """Returns the comments of a given bug.
+    """Returns the comments of one or more bugs.
+
+    For a single `bug_id`, returns its list of comments. For a list of IDs,
+    returns `[{"bug_id": 1, "comments": [...]}, ...]`, fetched in one request:
+    prefer it to calling this tool once per bug. Any invalid ID fails the whole
+    call; get valid IDs from `bugs_search` first.
 
     Comment threads on long-lived bugs can be very large (hundreds of automated
     comments), so this tool exposes SQL-like controls to return only what is
-    needed and avoid flooding the context window:
+    needed and avoid flooding the context window, applied to each bug separately:
 
       include_fields    Comma-separated field names to keep per comment
                         (default: count,id,creator,creation_time,text,attachment_id,is_private).
@@ -357,21 +362,46 @@ async def bug_comments(
         f"limit={limit})"
     )
 
-    try:
-        comments = await bz.bug_comments(bug_id, new_since=new_since)
+    if bug_id == []:
+        raise ToolError("No bug IDs provided")
 
+    def apply_filters(comments: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not include_private_comments:
             comments = filter_by_flag(comments, "is_private", False)
 
         comments = filter_exclude_substrings(comments, "creator", exclude_creators)
         comments = filter_limit(comments, limit)
-        comments = filter_include_fields(comments, include_fields)
+        return filter_include_fields(comments, include_fields)
 
-        mcp_log.info(f"[LLM-RES] Returning {len(comments)} comments")
-        return comments
+    try:
+        if isinstance(bug_id, list):
+            bugs = await bz.bugs_comments(bug_id, new_since=new_since)
+            mcp_log.info(f"[LLM-RES] Returning comments of {len(bugs)} bugs")
+            return [{**bug, "comments": apply_filters(bug["comments"])} for bug in bugs]
+        else:
+            filtered_comments = apply_filters(
+                await bz.bug_comments(bug_id, new_since=new_since)
+            )
+            mcp_log.info(f"[LLM-RES] Returning {len(filtered_comments)} comments")
+            return filtered_comments
 
     except Exception as e:  # noqa: BLE001
-        raise ToolError(f"Failed to fetch bug comments\nReason: {e}")
+        message = f"Failed to fetch bug comments\nReason: {e}"
+        # 101: missing or excluded bug, 102: no access. Bugzilla names only the
+        # first bad ID, while a search returns all the valid ones at once.
+        if (
+            isinstance(bug_id, list)
+            and isinstance(e, BugzillaAPIError)
+            and e.code in (101, 102)
+        ):
+            ids = list(dict.fromkeys(bug_id))
+            message += (
+                "\nHint: no comments were returned. To keep only valid IDs, call "
+                f'bugs_search with syntax="advanced", '
+                f'query="bug_id={",".join(map(str, ids))}", include_fields="id", '
+                f"limit={len(ids)}, then retry with the IDs it returns."
+            )
+        raise ToolError(message)
 
 
 @mcp.tool(

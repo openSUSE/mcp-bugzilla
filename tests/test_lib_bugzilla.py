@@ -235,6 +235,95 @@ async def test_bug_comments_non_json_response_surfaces_context(bz_client):
     assert MOCK_API_KEY not in message
 
 
+def _comments_response(request):
+    """Answer like Bugzilla: an object keyed by the path ID and the `ids` ones."""
+    ids = [request.url.path.split("/")[-2], *request.url.params.get_list("ids")]
+    return Response(
+        200,
+        json={
+            "bugs": {i: {"comments": [{"text": f"Comment of {i}"}]} for i in ids},
+            "comments": {},
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_bugs_comments_uses_one_request(bz_client):
+    async with respx.mock(base_url=MOCK_URL) as respx_mock:
+        route = respx_mock.get("/rest/bug/3/comment").mock(
+            side_effect=_comments_response
+        )
+
+        result = await bz_client.bugs_comments(
+            [3, 1, 3, 2], new_since=datetime(2026, 3, 9, tzinfo=UTC)
+        )
+
+        assert sorted(result, key=lambda b: b["bug_id"]) == [
+            {"bug_id": 1, "comments": [{"text": "Comment of 1"}]},
+            {"bug_id": 2, "comments": [{"text": "Comment of 2"}]},
+            {"bug_id": 3, "comments": [{"text": "Comment of 3"}]},
+        ]
+        assert route.call_count == 1
+        params = route.calls.last.request.url.params
+        assert params.get_list("ids") == ["1", "2"]  # duplicates dropped
+        assert params["new_since"] == "2026-03-09T00:00:00Z"
+        assert params["api_key"] == MOCK_API_KEY
+
+
+@pytest.mark.asyncio
+async def test_bugs_comments_splits_into_batches(bz_client):
+    async with respx.mock(base_url=MOCK_URL) as respx_mock:
+        route = respx_mock.get(path__regex=r"^/rest/bug/\d+/comment$").mock(
+            side_effect=_comments_response
+        )
+
+        result = await bz_client.bugs_comments(list(range(1, 202)))
+
+        assert sorted(b["bug_id"] for b in result) == list(range(1, 202))
+        assert [c.request.url.path for c in route.calls] == [
+            "/rest/bug/1/comment",
+            "/rest/bug/101/comment",
+            "/rest/bug/201/comment",
+        ]
+
+
+@pytest.mark.asyncio
+async def test_bugs_comments_bad_id_fails_whole_call(bz_client):
+    async with respx.mock(base_url=MOCK_URL) as respx_mock:
+        respx_mock.get("/rest/bug/1/comment").mock(
+            return_value=Response(
+                404,
+                json={
+                    "error": True,
+                    "code": 101,
+                    "message": "Bug #5 does not exist.",
+                },
+            )
+        )
+
+        with pytest.raises(BugzillaAPIError, match="Bug #5 does not exist") as exc:
+            await bz_client.bugs_comments([1, 5])
+        assert exc.value.code == 101
+
+
+@pytest.mark.asyncio
+async def test_bugs_comments_excluded_bug_fails_before_fetching():
+    bz = Bugzilla(MOCK_URL, exclude=[parse_exclude_rule("summary=EMBARGOED")])
+    async with respx.mock(base_url=MOCK_URL) as respx_mock:
+        # The comment route is not mocked: requesting it would fail the test
+        respx_mock.get("/rest/bug").mock(
+            side_effect=[
+                Response(200, json={"bugs": [{"id": 5}]}),
+                Response(200, json={"bugs": []}),
+            ]
+        )
+
+        with pytest.raises(BugzillaAPIError, match=r"\[5\] excluded") as exc:
+            await bz.bugs_comments([1, 5])
+        assert exc.value.code == 101
+    await bz.close()
+
+
 @pytest.mark.asyncio
 async def test_add_comment(bz_client):
     async with respx.mock(base_url=MOCK_URL) as respx_mock:

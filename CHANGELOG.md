@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `bug_comments` accepts a list of bug IDs and fetches their comments in one Bugzilla request (per 100 bugs), returning `[{"bug_id": ..., "comments": [...]}, ...]`. `include_private_comments`, `include_fields`, `exclude_creators` and `limit` apply to each bug separately. Any excluded, missing or inaccessible bug fails the whole call, with a hint on finding the valid IDs using `bugs_search`. Calls with a single ID work as before. Backed by a new `Bugzilla.bugs_comments` client method.
+
 ## [v0.23.0] - 2026-12-16
 
 ### Added

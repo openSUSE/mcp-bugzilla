@@ -9,6 +9,7 @@ import pytest
 from fastmcp.exceptions import ToolError
 
 from mcp_bugzilla import server
+from mcp_bugzilla.lib_bugzilla import BugzillaAPIError
 
 
 def _fake_bz(attachment):
@@ -532,6 +533,101 @@ async def test_bug_comments_limit_keeps_most_recent():
     bz.bug_comments = AsyncMock(return_value=[dict(c) for c in _RAW])
     out = await server.bug_comments(bug_id=42, limit=1, include_fields=None, bz=bz)
     assert len(out) == 1 and out[0]["count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_bug_comments_list_filters_each_bug_separately():
+    bz = AsyncMock()
+    bz.bugs_comments = AsyncMock(
+        return_value=[
+            {"bug_id": 1, "comments": _RAW},
+            {"bug_id": 2, "comments": _RAW[1:]},
+            {"bug_id": 3, "comments": _RAW[:1]},
+        ]
+    )
+    out = await server.bug_comments(
+        bug_id=[1, 2, 3],
+        exclude_creators="bot@monitoring",
+        limit=1,
+        include_fields="text",
+        bz=bz,
+    )
+    assert out == [
+        {"bug_id": 1, "comments": [{"text": "real"}]},
+        {"bug_id": 2, "comments": [{"text": "real"}]},
+        {"bug_id": 3, "comments": []},  # nothing left, but still reported
+    ]
+    bz.bug_comments.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("include_private", [False, True])
+async def test_bug_comments_list_privacy_boundary_applies_to_every_bug(include_private):
+    bz = AsyncMock()
+    bz.bugs_comments = AsyncMock(
+        return_value=[
+            {"bug_id": 1, "comments": _RAW},
+            {"bug_id": 2, "comments": _RAW},
+            {"bug_id": 3, "comments": _RAW[2:]},  # private comments only
+        ]
+    )
+    # Private comments are hidden unless explicitly requested
+    kwargs = {"include_private_comments": True} if include_private else {}
+    out = await server.bug_comments(bug_id=[1, 2, 3], bz=bz, **kwargs)
+
+    ids = {b["bug_id"]: [c["id"] for c in b["comments"]] for b in out}
+    if include_private:
+        assert ids == {1: [1, 2, 3], 2: [1, 2, 3], 3: [3]}
+    else:
+        assert ids == {1: [1, 2], 2: [1, 2], 3: []}
+
+
+@pytest.mark.asyncio
+async def test_bug_comments_one_item_list_keeps_list_format():
+    bz = AsyncMock()
+    bz.bugs_comments = AsyncMock(return_value=[{"bug_id": 1, "comments": []}])
+    out = await server.bug_comments(bug_id=[1], bz=bz)
+    assert out == [{"bug_id": 1, "comments": []}]
+
+
+@pytest.mark.asyncio
+async def test_bug_comments_empty_list_raises():
+    bz = AsyncMock()
+    with pytest.raises(ToolError, match="No bug IDs provided"):
+        await server.bug_comments(bug_id=[], bz=bz)
+    bz.bugs_comments.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", [101, 102])
+async def test_bug_comments_list_with_bad_id_hints_at_search(code):
+    bz = AsyncMock()
+    bz.bugs_comments.side_effect = BugzillaAPIError(
+        404, {"code": code, "message": "Bad bug #5"}
+    )
+    with pytest.raises(ToolError) as exc:
+        await server.bug_comments(bug_id=[1, 5, 1], bz=bz)
+    message = str(exc.value)
+    assert "Bad bug #5" in message
+    assert 'query="bug_id=1,5", include_fields="id", limit=2' in message
+
+
+@pytest.mark.asyncio
+async def test_bug_comments_no_hint_for_single_id_or_other_errors():
+    bz = AsyncMock()
+    bz.bug_comments.side_effect = BugzillaAPIError(
+        404, {"code": 101, "message": "Bug #5 does not exist."}
+    )
+    with pytest.raises(ToolError) as exc:
+        await server.bug_comments(bug_id=5, bz=bz)
+    assert "Hint" not in str(exc.value)
+
+    bz.bugs_comments.side_effect = BugzillaAPIError(
+        500, {"code": 32000, "message": "Internal error"}
+    )
+    with pytest.raises(ToolError) as exc:
+        await server.bug_comments(bug_id=[1, 2], bz=bz)
+    assert "Hint" not in str(exc.value)
 
 
 _HIST = [
