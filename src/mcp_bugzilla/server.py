@@ -327,9 +327,11 @@ async def bug_history(
             mcp_log.info(f"[LLM-RES] Returning histories of {len(bugs)} bugs")
             return [{**bug, "history": apply_filters(bug["history"])} for bug in bugs]
         else:
-            history = apply_filters(await bz.bug_history(bug_id, new_since=new_since))
-            mcp_log.info(f"[LLM-RES] Returning {len(history)} history items")
-            return history
+            filtered_history = apply_filters(
+                await bz.bug_history(bug_id, new_since=new_since)
+            )
+            mcp_log.info(f"[LLM-RES] Returning {len(filtered_history)} history items")
+            return filtered_history
     except Exception as e:  # noqa: BLE001
         message = f"Failed to fetch bug history\nReason: {e}"
         # 101: missing or excluded bug, 102: no access. Bugzilla names only the
