@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `bug_history` accepts a list of bug IDs and fetches their histories in one Bugzilla request (per 100 bugs), returning `[{"id": ..., "history": [...]}, ...]`. `changed_fields`, `exclude_authors` and `limit` apply to each bug separately. Any excluded, missing or inaccessible bug fails the whole call, with a hint on finding the valid IDs using `bugs_search`. Calls with a single ID work as before. Backed by a new `Bugzilla.bug_histories` client method.
+
 ## [v0.23.0] - 2026-12-16
 
 ### Added
