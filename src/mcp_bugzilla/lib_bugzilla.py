@@ -266,6 +266,37 @@ class Bugzilla:
         mcp_log.debug(f"[BZ-RES] {envelope}")
         return envelope
 
+    async def get_products(
+        self,
+        type: str | list[str] | None = None,
+        names: list[str] | None = None,
+        ids: list[int] | None = None,
+        include_fields: str | None = None,
+    ) -> dict[str, Any]:
+        """Fetch products, with their components, in one request.
+
+        Arguments are passed to Bugzilla's ``Product.get`` as they are. It needs
+        at least one of ``type``, ``names`` or ``ids``.
+        """
+        params: dict[str, Any] = {}
+        if type:
+            params["type"] = type
+        if names:
+            params["names"] = names
+        if ids:
+            params["ids"] = ids
+        if include_fields:
+            params["include_fields"] = include_fields
+        mcp_log.info(f"[BZ-REQ] GET {self.api_url}/product params={params}")
+
+        r = await self._request("GET", "/product", params=params)
+
+        envelope = _json_or_raise(r)
+        products = envelope.get("products", [])
+        mcp_log.info(f"[BZ-RES] Retrieved {len(products)} products")
+        mcp_log.debug(f"[BZ-RES] {envelope}")
+        return envelope
+
     async def bug_flags(self, bug_id: int) -> list[dict[str, Any]]:
         """Return the flags currently set on a bug, with their instance ids.
 

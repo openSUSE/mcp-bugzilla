@@ -65,6 +65,16 @@ The server provides the following tools for interacting with Bugzilla:
   - **Returns**: A dictionary with `product`, `component`, `default_assignee`, `default_qa_contact`, `is_active`
   - **Example**: `get_component_defaults(bug_id=12345)` returns the defaults for that bug's component. To reset a bug *to* these defaults, use `update_bug_fields(..., reset_qa_contact=True)`.
 
+- **`get_products(type: str | list[str] = "accessible", names: Optional[list[str]] = None, ids: Optional[list[int]] = None, include_fields: Optional[str] = "name,description,is_active,components.name,components.description,components.is_active")`**: Returns products with their components and the descriptions of both, in one Bugzilla request. With no arguments, returns every product you can access, including inactive ones.
+  - **Parameters**:
+    - `type`: `"accessible"` (default), `"selectable"` (you can search them) or `"enterable"` (you can file bugs in them), or a list of these
+    - `names`: Return only the products with these names. Bugzilla silently skips unknown and inaccessible ones
+    - `ids`: Same as `names`, but by product ID
+    - `include_fields`: Comma-separated field names to return; use dotted names for nested fields. The special value `"_all"` returns all the fields. Use it with caution: for all products the response can be very large, because it includes every version and milestone of each product, and the full flag types repeated inside each component. Bugzilla silently ignores unknown fields
+  - **Returns**: A dictionary containing the array `products`
+  - **Note on Bugzilla API parity**: all parameters are native Bugzilla `Product.get` parameters, forwarded to the API unchanged. Only the defaults of `type` and `include_fields` are set by this server
+  - **Example**: `get_products(names=["openSUSE Tumbleweed"], include_fields="_all")` shows every field available on your Bugzilla installation, using one product
+
 
 - **`add_comment(bug_id: int, comment: str, is_private: bool = False)`**: Adds a new comment to a specified bug.
   - **Parameters**:
