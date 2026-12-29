@@ -11,6 +11,9 @@ from httpx_retries import RetryTransport
 
 from .mcp_utils import drop_search_keys, mcp_log
 
+# Bugs per comments request; every ID goes in the URL, so keep it short.
+COMMENTS_BATCH_SIZE = 100
+
 
 class BugzillaAPIError(Exception):
     """Bugzilla REST API error with code and message."""
@@ -325,6 +328,40 @@ class Bugzilla:
         mcp_log.info(f"[BZ-RES] Found {len(data)} comments")
         mcp_log.debug(f"[BZ-RES] {data}")
         return data
+
+    async def bugs_comments(
+        self, bug_ids: list[int], new_since: datetime | None = None
+    ) -> list[dict[str, Any]]:
+        """Get comments of several bugs as ``{"bug_id": ..., "comments": [...]}`` items.
+
+        One request per ``COMMENTS_BATCH_SIZE`` bugs: the first ID goes in the
+        path and Bugzilla merges the repeated ``ids`` parameters into it. Any
+        excluded, missing or inaccessible bug fails the whole call.
+        """
+        ids = list(dict.fromkeys(bug_ids))  # drop duplicates, keep the order
+        await self._raise_if_excluded(*ids)
+
+        bugs_comments: list[dict[str, Any]] = []
+        for start in range(0, len(ids), COMMENTS_BATCH_SIZE):
+            first, *others = ids[start : start + COMMENTS_BATCH_SIZE]
+            url = f"/bug/{first}/comment"
+            params: dict[str, Any] = {"ids": others} if others else {}
+            if new_since:
+                params["new_since"] = new_since.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+            mcp_log.info(f"[BZ-REQ] GET {self.api_url}{url} params={params}")
+
+            r = await self._request("GET", url, params=params)
+
+            # The response structure is {"bugs": {"<id>": {"comments": [...]}}}
+            bugs_comments += [
+                {"bug_id": int(bug_id), "comments": bug.get("comments", [])}
+                for bug_id, bug in _json_or_raise(r).get("bugs", {}).items()
+            ]
+
+        mcp_log.info(f"[BZ-RES] Found comments of {len(bugs_comments)} bugs")
+        mcp_log.debug(f"[BZ-RES] {bugs_comments}")
+        return bugs_comments
 
     async def add_comment(
         self, bug_id: int, comment: str, is_private: bool
