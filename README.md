@@ -34,16 +34,16 @@ The server provides the following tools for interacting with Bugzilla:
   - **Note on Bugzilla API parity**: both `include_fields` and `exclude_fields` are native Bugzilla `Bug.get` parameters, forwarded to the API unchanged; the underlying request is standard Bugzilla
   - **Example**: `bug_info([12345, 67890], include_fields="id,status,resolution,summary")` fetches two bugs with just the essential scalar fields
 
-- **`bug_history(bug_id: int, new_since: Optional[datetime] = None, changed_fields: Optional[str] = None, exclude_authors: Optional[str] = None, limit: Optional[int] = None)`**: Fetches the change history of a given bug ID, with SQL-like controls to keep only the change events that matter for triage.
+- **`bug_history(bug_id: int | list[int], new_since: Optional[datetime] = None, changed_fields: Optional[str] = None, exclude_authors: Optional[str] = None, limit: Optional[int] = None)`**: Fetches the change history of one or more bugs, with SQL-like controls to keep only the change events that matter for triage. The controls apply to each bug separately.
   - **Parameters**:
-    - `bug_id`: The bug ID to fetch history for
+    - `bug_id`: The bug ID to fetch history for, or a list of IDs to fetch together (one Bugzilla request per 100 bugs). Any excluded, missing or inaccessible bug in the list fails the whole call
     - `new_since`: Optional datetime object to only return history newer than this time
     - `changed_fields`: Comma-separated Bugzilla field names; keep only changes to these fields, dropping events left with no matching change (e.g. `"status,resolution,assigned_to"` to see only lifecycle changes and hide the cc / flagtypes.name / summary churn that dominates most histories)
     - `exclude_authors`: Comma-separated substrings; drop events whose author matches any (e.g. `"upstream-release-monitoring"` to hide release-monitoring bot edits)
     - `limit`: Return only the most recent N events (chronological order preserved)
-  - **Returns**: A list of history-event dictionaries, each containing `when`, `who`, and a `changes` list (each change has `field_name`, `added`, and `removed`)
+  - **Returns**: A list of history-event dictionaries, each containing `when`, `who`, and a `changes` list (each change has `field_name`, `added`, and `removed`). For a list of IDs: a list of `{"id": ..., "history": [...]}` dictionaries, where `history` is such a list of events (empty if none are left after filtering)
   - **Note on Bugzilla API parity**: `new_since` mirrors Bugzilla's own API parameter. `changed_fields`, `exclude_authors`, and `limit` have no server-side Bugzilla equivalent — this server applies them client-side, as post-processing over the standard `Bug.history` response; the underlying Bugzilla request is unmodified
-  - **Example**: `bug_history(2504555, changed_fields="status,resolution")` returns just the event where the bug was closed as RAWHIDE, filtering out the surrounding cc and needinfo-flag churn
+  - **Example**: `bug_history(2504555, changed_fields="status,resolution")` returns just the event where the bug was closed as RAWHIDE, filtering out the surrounding cc and needinfo-flag churn; `bug_history([12345, 67890], limit=5)` returns up to five latest events of each bug
 
 - **`bug_comments(bug_id: int, include_private_comments: bool = False, new_since: Optional[datetime] = None, include_fields: Optional[str] = "count,id,creator,creation_time,text,attachment_id,is_private", exclude_creators: Optional[str] = None, limit: Optional[int] = None)`**: Fetches comments associated with a given bug ID, with SQL-like controls to keep only what is needed and avoid flooding the context on large threads.
   - **Parameters**:

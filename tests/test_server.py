@@ -9,6 +9,7 @@ import pytest
 from fastmcp.exceptions import ToolError
 
 from mcp_bugzilla import server
+from mcp_bugzilla.lib_bugzilla import BugzillaAPIError
 
 
 def _fake_bz(attachment):
@@ -585,6 +586,75 @@ async def test_bug_history_limit_keeps_most_recent():
     bz.bug_history = AsyncMock(return_value=[dict(h) for h in _HIST])
     out = await server.bug_history(bug_id=42, limit=1, bz=bz)
     assert len(out) == 1 and out[0]["when"] == "2026-03-01T00:00:00Z"  # newest
+
+
+@pytest.mark.asyncio
+async def test_bug_history_list_filters_each_bug_separately():
+    bz = AsyncMock()
+    bz.bug_histories = AsyncMock(
+        return_value=[
+            {"id": 1, "history": _HIST},
+            {"id": 2, "history": _HIST[:2]},
+            {"id": 3, "history": _HIST[:1]},
+        ]
+    )
+    out = await server.bug_history(
+        bug_id=[1, 2, 3], exclude_authors="bot@monitoring", limit=1, bz=bz
+    )
+    assert out == [
+        {"id": 1, "history": [_HIST[2]]},
+        {"id": 2, "history": [_HIST[1]]},
+        {"id": 3, "history": []},  # nothing left, but still reported
+    ]
+    bz.bug_history.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_bug_history_one_item_list_keeps_list_format():
+    bz = AsyncMock()
+    bz.bug_histories = AsyncMock(return_value=[{"id": 1, "history": []}])
+    out = await server.bug_history(bug_id=[1], bz=bz)
+    assert out == [{"id": 1, "history": []}]
+
+
+@pytest.mark.asyncio
+async def test_bug_history_empty_list_raises():
+    bz = AsyncMock()
+    with pytest.raises(ToolError, match="No bug IDs provided"):
+        await server.bug_history(bug_id=[], bz=bz)
+    bz.bug_histories.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", [101, 102])
+async def test_bug_history_list_with_bad_id_hints_at_search(code):
+    bz = AsyncMock()
+    bz.bug_histories.side_effect = BugzillaAPIError(
+        404, {"code": code, "message": "Bad bug #5"}
+    )
+    with pytest.raises(ToolError) as exc:
+        await server.bug_history(bug_id=[1, 5, 1], bz=bz)
+    message = str(exc.value)
+    assert "Bad bug #5" in message
+    assert 'query="bug_id=1,5", include_fields="id", limit=2' in message
+
+
+@pytest.mark.asyncio
+async def test_bug_history_no_hint_for_single_id_or_other_errors():
+    bz = AsyncMock()
+    bz.bug_history.side_effect = BugzillaAPIError(
+        404, {"code": 101, "message": "Bug #5 does not exist."}
+    )
+    with pytest.raises(ToolError) as exc:
+        await server.bug_history(bug_id=5, bz=bz)
+    assert "Hint" not in str(exc.value)
+
+    bz.bug_histories.side_effect = BugzillaAPIError(
+        500, {"code": 32000, "message": "Internal error"}
+    )
+    with pytest.raises(ToolError) as exc:
+        await server.bug_history(bug_id=[1, 2], bz=bz)
+    assert "Hint" not in str(exc.value)
 
 
 @pytest.mark.asyncio

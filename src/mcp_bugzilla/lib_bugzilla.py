@@ -11,6 +11,9 @@ from httpx_retries import RetryTransport
 
 from .mcp_utils import drop_search_keys, mcp_log
 
+# Bugs per history request; every ID goes in the URL, so keep it short.
+HISTORY_BATCH_SIZE = 100
+
 
 class BugzillaAPIError(Exception):
     """Bugzilla REST API error with code and message."""
@@ -303,6 +306,39 @@ class Bugzilla:
         mcp_log.info(f"[BZ-RES] Found {len(history)} history items")
         mcp_log.debug(f"[BZ-RES] {history}")
         return history
+
+    async def bug_histories(
+        self, bug_ids: list[int], new_since: datetime | None = None
+    ) -> list[dict[str, Any]]:
+        """Get histories of several bugs as ``{"id": ..., "history": [...]}`` items.
+
+        One request per ``HISTORY_BATCH_SIZE`` bugs: the first ID goes in the
+        path and Bugzilla merges the repeated ``ids`` parameters into it. Any
+        excluded, missing or inaccessible bug fails the whole call.
+        """
+        ids = list(dict.fromkeys(bug_ids))  # drop duplicates, keep the order
+        await self._raise_if_excluded(*ids)
+
+        histories: list[dict[str, Any]] = []
+        for start in range(0, len(ids), HISTORY_BATCH_SIZE):
+            first, *others = ids[start : start + HISTORY_BATCH_SIZE]
+            url = f"/bug/{first}/history"
+            params: dict[str, Any] = {"ids": others} if others else {}
+            if new_since:
+                params["new_since"] = new_since.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+            mcp_log.info(f"[BZ-REQ] GET {self.api_url}{url} params={params}")
+
+            r = await self._request("GET", url, params=params)
+
+            histories += [
+                {"id": bug["id"], "history": bug.get("history", [])}
+                for bug in _json_or_raise(r).get("bugs", [])
+            ]
+
+        mcp_log.info(f"[BZ-RES] Found histories of {len(histories)} bugs")
+        mcp_log.debug(f"[BZ-RES] {histories}")
+        return histories
 
     async def bug_comments(
         self, bug_id: int, new_since: datetime | None = None
