@@ -1039,6 +1039,72 @@ async def test_get_product_error_body_surfaced(bz_client):
 
 
 @pytest.mark.asyncio
+async def test_get_products_one_request(bz_client):
+    payload = {
+        "products": [
+            {
+                "name": "ProdX",
+                "description": "First product",
+                "components": [{"name": "Docs", "description": "Documentation"}],
+            },
+            {"name": "ProdY", "description": "Second product", "components": []},
+        ]
+    }
+    async with respx.mock(base_url=MOCK_URL) as respx_mock:
+        route = respx_mock.get("/rest/product").mock(
+            return_value=Response(200, json=payload)
+        )
+
+        envelope = await bz_client.get_products(
+            type="accessible", include_fields="name,components.name"
+        )
+
+        assert envelope == payload
+        assert route.call_count == 1
+        params = route.calls.last.request.url.params
+        assert params["type"] == "accessible"
+        assert params["include_fields"] == "name,components.name"
+        assert "names" not in params
+        assert "ids" not in params
+
+
+@pytest.mark.asyncio
+async def test_get_products_repeats_list_params(bz_client):
+    async with respx.mock(base_url=MOCK_URL) as respx_mock:
+        route = respx_mock.get("/rest/product").mock(
+            return_value=Response(200, json={"products": []})
+        )
+
+        envelope = await bz_client.get_products(
+            type=["selectable", "enterable"], names=["ProdX", "A, B"], ids=[1, 2]
+        )
+
+        assert envelope == {"products": []}
+        params = route.calls.last.request.url.params
+        assert params.get_list("type") == ["selectable", "enterable"]
+        assert params.get_list("names") == ["ProdX", "A, B"]
+        assert params.get_list("ids") == ["1", "2"]
+        assert "include_fields" not in params
+
+
+@pytest.mark.asyncio
+async def test_get_products_error_body_surfaced(bz_client):
+    async with respx.mock(base_url=MOCK_URL) as respx_mock:
+        respx_mock.get("/rest/product").mock(
+            return_value=Response(
+                400,
+                json={"error": True, "code": 50, "message": "Invalid product type."},
+            )
+        )
+
+        with pytest.raises(BugzillaAPIError) as exc:
+            await bz_client.get_products(type="nope")
+
+        assert exc.value.code == 50
+        assert "Invalid product type" in exc.value.message
+
+
+@pytest.mark.asyncio
 async def test_exclude_rules():
     bz = Bugzilla(
         MOCK_URL,

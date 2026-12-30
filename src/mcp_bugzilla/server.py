@@ -275,6 +275,59 @@ async def get_component_defaults(
         raise ToolError(f"Failed to fetch component defaults\n{e}")
 
 
+# Bugzilla has no default field set for products: without include_fields it returns
+# everything, with full flag types repeated inside every component. This can
+# overflow the model's context window, so some reasonable filtering should be applied.
+PRODUCTS_DEFAULT_FIELDS = (
+    "name,description,is_active,"
+    "components.name,components.description,components.is_active"
+)
+
+
+@mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": True}, tags={"read"})
+async def get_products(
+    type: str | list[str] = "accessible",
+    names: list[str] | None = None,
+    ids: list[int] | None = None,
+    include_fields: str | None = PRODUCTS_DEFAULT_FIELDS,
+    bz: Bugzilla = _get_bz,
+) -> dict[str, Any]:
+    """Returns products with their components and the descriptions of both.
+
+    With no arguments, returns every product you can access. Inactive products
+    and components are included: check ``is_active``.
+
+    By default only names, descriptions and ``is_active`` are returned. Other
+    fields depend on the Bugzilla installation: to see them, request ONE product
+    with ``include_fields="_all"``, then ask for the fields you need by name.
+    Use ``_all`` with caution: for all products the response can be very large,
+    because it includes every version and milestone of each product, and the full
+    flag types repeated inside each component.
+
+    Args:
+        type: "accessible" (default), "selectable" (you can search them) or
+            "enterable" (you can file bugs in them), or a list of these
+        names: Return only the products with these names. Bugzilla silently skips
+            unknown and inaccessible ones
+        ids: Same as names, but by product ID
+        include_fields: Comma-separated fields to return. Use dotted names for
+            nested fields, e.g. "name,components.name". The special value "_all"
+            returns all the fields (see the caution above). Bugzilla silently
+            ignores unknown fields
+    """
+    mcp_log.info(
+        f"[LLM-REQ] get_products(type={type!r}, names={names}, ids={ids}, "
+        f"include_fields={include_fields!r})"
+    )
+
+    try:
+        return await bz.get_products(
+            type=type, names=names, ids=ids, include_fields=include_fields
+        )
+    except Exception as e:  # noqa: BLE001
+        raise ToolError(f"Failed to fetch products\nReason: {e}")
+
+
 @mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": True}, tags={"read"})
 async def bug_history(
     bug_id: int,

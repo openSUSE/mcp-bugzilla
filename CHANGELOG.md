@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- New read-only `get_products` tool returns products with their components and the descriptions of both, in one Bugzilla request. `type`, `names`, `ids` and `include_fields` are passed to Bugzilla unchanged. By default only names, descriptions and `is_active` are requested, because the full response can be very large; `include_fields="_all"` returns everything. Backed by a new `Bugzilla.get_products` client method.
+
 ## [v0.23.0] - 2026-12-16
 
 ### Added

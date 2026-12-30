@@ -915,6 +915,68 @@ async def test_get_component_defaults_requires_product_or_bug_id():
 
 
 @pytest.mark.asyncio
+async def test_get_products_defaults():
+    envelope = {
+        "products": [
+            {
+                "name": "ProdX",
+                "description": "First product",
+                "is_active": True,
+                "components": [
+                    {"name": "Docs", "description": "Guides", "is_active": False}
+                ],
+            }
+        ]
+    }
+    bz = AsyncMock()
+    bz.get_products = AsyncMock(return_value=envelope)
+
+    result = await server.get_products(bz=bz)
+
+    assert result == envelope
+    bz.get_products.assert_awaited_once_with(
+        type="accessible",
+        names=None,
+        ids=None,
+        include_fields=(
+            "name,description,is_active,"
+            "components.name,components.description,components.is_active"
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_products_passes_arguments_through():
+    bz = AsyncMock()
+    bz.get_products = AsyncMock(return_value={"products": []})
+
+    result = await server.get_products(
+        type=["selectable", "enterable"],
+        names=["ProdX"],
+        ids=[1],
+        include_fields="_all",
+        bz=bz,
+    )
+
+    assert result == {"products": []}
+    bz.get_products.assert_awaited_once_with(
+        type=["selectable", "enterable"],
+        names=["ProdX"],
+        ids=[1],
+        include_fields="_all",
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_products_error():
+    bz = AsyncMock()
+    bz.get_products = AsyncMock(side_effect=Exception("Invalid product type"))
+
+    with pytest.raises(ToolError, match="Failed to fetch products\nReason: Invalid"):
+        await server.get_products(type="nope", bz=bz)
+
+
+@pytest.mark.asyncio
 async def test_bugzilla_version_tool():
     bz = AsyncMock()
     bz.server_version = AsyncMock(return_value="5.0.4")
